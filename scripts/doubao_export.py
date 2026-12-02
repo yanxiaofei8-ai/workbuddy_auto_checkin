@@ -19,6 +19,10 @@
   python doubao_export.py            # 自动挑当前登录账号，导出到本地缓存 + 打印 Secret 字符串
   python doubao_export.py --profile "Profile 2"   # 指定 profile
   python doubao_export.py --secret    # 只输出可粘贴到 GitHub Secret 的纯 JSON（便于管道/复制）
+  python doubao_export.py --output scripts/_account_b.json  # 双账号：导出到不同文件避免覆盖
+
+多账号说明：客户端同一时刻只有一个账号是活跃登录态。要导出另一个账号的 Cookie，
+请在客户端切换到该账号后再运行本工具（两账号分别导出、分别更新各自的 GitHub Secret）。
 """
 
 import argparse
@@ -183,6 +187,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", help="指定 profile（如 'Default' 或 'Profile 2'）；默认自动挑选当前登录账号")
     ap.add_argument("--secret", action="store_true", help="只输出可粘贴到 GitHub Secret 的纯 JSON")
+    ap.add_argument("--output", help="本地缓存输出路径；默认 scripts/_profile2_cookies.json")
     args = ap.parse_args()
 
     if os.name != "nt":
@@ -254,7 +259,7 @@ def main():
         return 0
 
     # 本地缓存（供 doubao_checkin.py 直接读取）
-    cache = os.path.join(HERE, "_profile2_cookies.json")
+    cache = args.output or os.path.join(HERE, "_profile2_cookies.json")
     with open(cache, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False)
 
