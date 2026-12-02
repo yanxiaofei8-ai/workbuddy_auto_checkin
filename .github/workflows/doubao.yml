@@ -1,11 +1,18 @@
 name: 豆包每日签到领积分
 
-# 豆包电脑版签到接口云端定时任务。
-# 复用已登录账号导出的 Cookie（存为 Secret DOUBAO_COOKIES），
-# 调用客户端自身的 v3/detail 查状态 + landing/checkin 签到，接口幂等。
+# 豆包电脑版签到接口云端定时任务（双账号，各自独立 job / 独立 Secret）。
+# 每个账号用本地客户端导出的 Cookie（Secret），调用客户端自身的
+# v3/detail 查状态 + landing/checkin 签到，接口幂等，不会重复领奖。
+#
+# 账号 A: DOUBAO_COOKIES    -> 4149973619063952（有签到活动）
+# 账号 B: DOUBAO_COOKIES_B  -> 4277525798205464（当前无活动资格，脚本优雅跳过）
+#
+# 服务端按账号发放活动：无资格的账号返回 code=2 / campaign not found，
+# 与登录态失效（login invalid）不同。脚本返回 status=no_campaign 并正常退出，
+# 不判失败；一旦平台向该账号开放活动，无需改代码即自动生效。
 #
 # Cookie 有效期约 29 天，到期后需在本机重新登录豆包客户端，
-# 运行 scripts/doubao_export.py 重新导出并更新 Secret。
+# 运行 scripts/doubao_export.py 分别导出两个账号并更新各自 Secret。
 
 on:
   schedule:
@@ -23,8 +30,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  signin:
-    name: 豆包签到
+  signin_a:
+    name: 账号A 414***3952
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,9 +46,39 @@ jobs:
       - name: 安装依赖
         run: pip install --quiet websocket-client
 
-      - name: 执行豆包签到
+      - name: 执行豆包签到（账号A）
         env:
           DOUBAO_COOKIES: ${{ secrets.DOUBAO_COOKIES }}
+          DOUBAO_ACCOUNT_LABEL: "账号A"
+          DOUBAO_DEVICE_ID: ${{ vars.DOUBAO_DEVICE_ID }}
+          DOUBAO_NOTIFY: "1"
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
+          WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
+          WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+        run: python scripts/doubao_checkin.py
+
+  signin_b:
+    name: 账号B 427***5464
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install --quiet websocket-client
+
+      - name: 执行豆包签到（账号B）
+        env:
+          DOUBAO_COOKIES: ${{ secrets.DOUBAO_COOKIES_B }}
+          DOUBAO_ACCOUNT_LABEL: "账号B"
           DOUBAO_DEVICE_ID: ${{ vars.DOUBAO_DEVICE_ID }}
           DOUBAO_NOTIFY: "1"
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
