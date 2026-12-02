@@ -260,3 +260,56 @@ wps/                          WPS 金山文档版（脚本 + 说明，见 wps/RE
 - 只覆盖签到与猫猫旅行；**不含**断登补签、连登兑换、盲盒、任务领取等成长中心其它玩法
 - 依赖客户端私有接口，客户端升级可能改变接口或凭据格式，届时需更新脚本
 - 仅支持 `sym-v1` / `suite 1` 格式的加密信封；其它格式会明确返回 `UNSUPPORTED_ENVELOPE` 而非发送无效请求
+
+# 附：豆包电脑版每日签到领积分
+
+独立于 Buddy 签到的另一套任务，走豆包客户端自身的接口，用已登录账号的 Cookie 调用，接口幂等（当天重复调用不会重复发奖）。对应 `.github/workflows/doubao.yml`、`scripts/doubao_checkin.py`、`scripts/doubao_export.py`。
+
+## 工作原理
+
+```text
+GitHub Actions 云端 cron（每天 3 时段，互为备份）
+  └─ 注入 Secret DOUBAO_COOKIES → doubao_checkin.py
+       ① POST /alice/ug/campaign/v3/detail/  查 daily_signin 今日状态
+       ② 未签到 → POST /alice/ug/campaign/landing/checkin  领取（幂等）
+       ③ 复用飞书 / 企业微信三渠道推送结果
+```
+
+- 查询接口返回 `data.tasks[]` 里 `campaign_code=daily_signin` 的 `daily_checkin.checked_in_today` 判断今日是否已签。
+- 签到接口返回 `code=0`、`data.checked_in=true`、`idempotent=true` 表示当天已领过，安全跳过。
+- 单次奖励 200 积分，`continuous_days` 为连续签到天数。
+
+## 首次配置
+
+1. 本机豆包电脑版登录要签到的账号（多账号时先切到目标账号）。
+2. 安装一次性依赖（隔离环境）：
+   `pip install cryptography`
+3. 导出 Cookie：
+   `python scripts/doubao_export.py`
+   脚本会自动挑选当前登录账号（跳过被客户端独占的 profile），打印一段 JSON。
+4. 到仓库 **Settings → Secrets and variables → Actions → New repository secret**，
+   名称填 `DOUBAO_COOKIES`，值粘贴上一步的完整 JSON。
+5. （可选）Variables 里配置 `DOUBAO_DEVICE_ID` 覆盖默认设备号；不配也能跑。
+6. 手动触发一次 `豆包每日签到` workflow 验证；之后按 cron 自动运行。
+
+> Cookie 有效期约 29 天。到期后在客户端重新登录并重新导出、更新 `DOUBAO_COOKIES` Secret 即可；导出脚本会提示剩余天数（≤7 天时告警）。
+
+## 本地调试
+
+- `python scripts/doubao_export.py` 生成本地缓存 `_profile2_cookies.json`（已被 `.gitignore` 排除）。
+- `python scripts/doubao_checkin.py` 直接读本地缓存运行，不推送。
+- `DOUBAO_NOTIFY=1 python scripts/doubao_checkin.py` 本地也走推送。
+
+## 合规提示
+
+豆包活动规则禁止使用插件 / 外挂参与签到，自动化存在账号风险，请自行评估后使用。本脚本仅调用客户端自身的公开接口，未破解协议、未绕过风控。
+
+## 豆包故障排查
+
+| 现象 | 处理 |
+|---|---|
+| 提示未找到 Cookie | 本机先运行 `doubao_export.py` 生成缓存；云端检查 `DOUBAO_COOKIES` Secret |
+| 签到业务码 `710012001` | 登录态过期，重新登录客户端并重新导出 Cookie |
+| 活动中未找到 `daily_signin` | 该账号当前无签到活动（可能不在灰度范围），非脚本问题 |
+| 显示账号与预期不符 | 多账号时确认客户端已切到目标账号再导出；脚本按 sessionid 匹配当前登录账号 |
+| Cookie 库被独占打不开 | 导出脚本已用只读方式绕过；若仍失败，退出客户端后重试 |
