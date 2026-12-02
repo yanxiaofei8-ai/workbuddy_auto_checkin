@@ -1,0 +1,52 @@
+name: 豆包每日签到领积分
+
+# 豆包电脑版签到接口云端定时任务。
+# 复用已登录账号导出的 Cookie（存为 Secret DOUBAO_COOKIES），
+# 调用客户端自身的 v3/detail 查状态 + landing/checkin 签到，接口幂等。
+#
+# Cookie 有效期约 29 天，到期后需在本机重新登录豆包客户端，
+# 运行 scripts/doubao_export.py 重新导出并更新 Secret。
+
+on:
+  schedule:
+    # GitHub cron 为尽力而为，设三个时段互为备份（均为 UTC）。
+    - cron: "20 0 * * *"    # 08:20 北京
+    - cron: "20 6 * * *"    # 14:20 北京
+    - cron: "20 12 * * *"   # 20:20 北京
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doubao-daily
+  cancel-in-progress: false
+
+jobs:
+  signin:
+    name: 豆包签到
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install --quiet websocket-client
+
+      - name: 执行豆包签到
+        env:
+          DOUBAO_COOKIES: ${{ secrets.DOUBAO_COOKIES }}
+          DOUBAO_DEVICE_ID: ${{ vars.DOUBAO_DEVICE_ID }}
+          DOUBAO_NOTIFY: "1"
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
+          WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
+          WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+        run: python scripts/doubao_checkin.py
