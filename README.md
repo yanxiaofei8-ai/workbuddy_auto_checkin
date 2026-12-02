@@ -289,6 +289,7 @@ GitHub Actions 云端 cron（每天 3 时段，互为备份）
    脚本会自动挑选当前登录账号（跳过被客户端独占的 profile），打印一段 JSON。
 4. 到仓库 **Settings → Secrets and variables → Actions → New repository secret**，
    名称填 `DOUBAO_COOKIES`，值粘贴上一步的完整 JSON。
+   双账号还需另建 `DOUBAO_COOKIES_B`（详见下方「双账号自动签到」）。
 5. （可选）Variables 里配置 `DOUBAO_DEVICE_ID` 覆盖默认设备号；不配也能跑。
 6. 手动触发一次 `豆包每日签到` workflow 验证；之后按 cron 自动运行。
 
@@ -313,4 +314,43 @@ GitHub Actions 云端 cron（每天 3 时段，互为备份）
 | 活动中未找到 `daily_signin` | 该账号当前无签到活动（可能不在灰度范围），非脚本问题 |
 | 显示账号与预期不符 | 多账号时确认客户端已切到目标账号再导出；脚本按 sessionid 匹配当前登录账号 |
 | Cookie 库被独占打不开 | 导出脚本已用只读方式绕过；若仍失败，退出客户端后重试 |
-<img width="900" height="900" alt="image" src="https://github.com/user-attachments/assets/de9f8357-274a-46a3-bede-dcf64dc7a479" />
+| `campaign not found` / 无签到活动 | 该账号未被发放活动，脚本返回 `no_campaign` 并正常退出，不是失败 |
+
+## 双账号自动签到
+
+workflow `.github/workflows/doubao.yml` 采用两个独立 job，互不干扰：
+
+| Job | Secret | 账号 | 当前状态 |
+|---|---|---|---|
+| `signin_a` | `DOUBAO_COOKIES` | `4149973619063952` | 有签到活动，正常签到 |
+| `signin_b` | `DOUBAO_COOKIES_B` | `4277525798205464` | 登录态有效，但服务端未发放签到活动 |
+
+**账号 B 的实测结论（2026-12-02）**：用该账号完整登录态调用 `v3/detail`，
+三个活动版本（`pc_incentive_task_mvp_v1` / `v2` / `v3`）均返回
+`code=2 / campaign not found`；而登录态失效时服务端返回的是
+`code=710012001 / login invalid`。两者不同，说明**登录态有效但账号未被发放活动**，
+属于服务端按账号灰度 / 资格发放，不是脚本或 Cookie 问题。
+脚本对这种情况返回 `status=no_campaign` 并正常退出（不判失败、不重复领取），
+通知里明确标注「该账号暂无活动」。一旦平台向该账号开放活动，无需改代码即自动生效。
+
+**Cookie 维护**：客户端同一时刻只有一个账号处于活跃登录态。到期（约 29 天）或
+登录态失效时，在客户端依次切换账号，分别导出并更新各自的 Secret：
+
+```bash
+# 切到账号 A 后
+python scripts/doubao_export.py --output scripts/_account_a.json
+# 切到账号 B 后
+python scripts/doubao_export.py --output scripts/_account_b.json
+```
+
+把两个文件里的 JSON 分别粘贴到 `DOUBAO_COOKIES` / `DOUBAO_COOKIES_B`。
+
+**本地分别验证**：
+
+```bash
+DOUBAO_ACCOUNT_LABEL=账号A python scripts/doubao_checkin.py
+DOUBAO_ACCOUNT_LABEL=账号B DOUBAO_COOKIE_FILE=scripts/_account_b.json python scripts/doubao_checkin.py
+```
+
+> `--output` 与 `DOUBAO_COOKIE_FILE` 仅用于本地调试；云端一律通过 Secret 注入。
+> 所有 `_*.json` 缓存均已被 `.gitignore` 排除，不会提交。
