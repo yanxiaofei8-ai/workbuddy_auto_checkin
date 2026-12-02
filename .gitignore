@@ -9,3 +9,7 @@ token*.jpg
 build/
 dist/
 *.spec
+# 豆包 Cookie / 登录态缓存（敏感）
+scripts/_profile2_cookies.json
+scripts/_db_cookies.json
+scripts/_db_*.json
