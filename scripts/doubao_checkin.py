@@ -17,11 +17,25 @@
 
 该接口幂等：当天已签到时再次调用返回 idempotent=true，不会重复发奖。
 
-Cookie 来源（二选一）
--------------------
+多账号
+------
+本脚本一次只处理一个账号。云端由 workflow 起多个 job，每个 job 把对应
+账号的 Cookie 注入同一个环境变量 DOUBAO_COOKIES，并用 DOUBAO_ACCOUNT_LABEL
+标注账号别名（仅用于通知文案区分）。
+
+Cookie 来源（三选一，按优先级）
+-----------------------------
   - 云端：环境变量 DOUBAO_COOKIES = 完整 Cookie 的 JSON 对象字符串
           （由 doubao_export.py 从本地客户端导出后存入 GitHub Secret）
-  - 本地：脚本同目录 _profile2_cookies.json（doubao_export.py 生成）
+  - 本地：环境变量 DOUBAO_COOKIE_FILE 指定的缓存文件
+  - 本地：脚本同目录 _profile2_cookies.json（doubao_export.py 默认产物）
+
+无活动资格
+----------
+部分账号登录态有效但未被发放签到活动，服务端返回 code=2 / campaign not found。
+这与登录态失效（code=710012001 / login invalid）不同。此时返回
+status="no_campaign" 并正常退出，不判失败、不重复领取，通知里明确标注；
+一旦平台向该账号开放活动，无需改代码即会自动生效。
 
 接口参数
 --------
@@ -79,9 +93,9 @@ def load_cookies():
                 return {str(k): str(v) for k, v in obj.items()}
         except Exception as exc:
             raise RuntimeError("DOUBAO_COOKIES 不是合法 JSON: %s" % exc)
-    path = os.path.join(HERE, "_profile2_cookies.json")
+    path = (os.environ.get("DOUBAO_COOKIE_FILE") or "").strip() or os.path.join(HERE, "_profile2_cookies.json")
     if not os.path.isfile(path):
-        raise RuntimeError("未找到 Cookie：请设置 DOUBAO_COOKIES 或运行 doubao_export.py 生成本地缓存")
+        raise RuntimeError("未找到 Cookie：请设置 DOUBAO_COOKIES / DOUBAO_COOKIE_FILE，或运行 doubao_export.py 生成本地缓存")
     with open(path, "r", encoding="utf-8") as f:
         obj = json.load(f)
     if "cookies" in obj:
@@ -168,13 +182,21 @@ def parse_json(raw):
 
 # --------------------------------------------------------------------------- 业务
 def query_status(params, cookies):
-    """查签到状态。返回 (state_dict, ok, note)。"""
+    """查签到状态。返回 (state_dict, ok, note)。
+
+    note == "NO_CAMPAIGN"：登录态有效但该账号当前没有签到活动资格
+    （code=2 / campaign not found），调用方应跳过，而不是判为执行失败。
+    """
     code, raw = post(DETAIL_PATH, params, {"campaign_group_code": GROUP}, cookies)
     if code != 200:
         return {}, False, "状态查询 HTTP %s" % code
     obj = parse_json(raw)
-    if obj.get("code") not in (0, None):
-        return {}, False, "状态查询业务码 %s" % obj.get("code")
+    biz = obj.get("code")
+    msg = str(obj.get("message") or obj.get("msg") or "").lower()
+    if biz == 2 or "campaign not found" in msg:
+        return {}, False, "NO_CAMPAIGN"
+    if biz not in (0, None):
+        return {}, False, "状态查询业务码 %s" % biz
     tasks = ((obj.get("data") or {}).get("tasks")) or []
     for t in tasks:
         if t.get("campaign_code") == "daily_signin":
@@ -205,6 +227,7 @@ def do_checkin(params, cookies):
 def run():
     result = {
         "status": "error",
+        "label": (os.environ.get("DOUBAO_ACCOUNT_LABEL") or "").strip(),
         "account": "",
         "action": "",
         "checked_in_today": None,
@@ -227,6 +250,11 @@ def run():
     # 1) 先查状态
     state, ok, note = query_status(params, cookies)
     if not ok:
+        if note == "NO_CAMPAIGN":
+            result["status"] = "no_campaign"
+            result["action"] = "skipped_no_campaign"
+            result["msg"] = "该账号当前无签到活动资格（campaign not found），已跳过；活动开放后自动生效"
+            return result
         result["msg"] = note
         return result
     result["checked_in_today"] = state.get("checked_in_today")
@@ -263,18 +291,30 @@ def main():
     if os.environ.get("DOUBAO_NOTIFY") == "1":
         try:
             import cloud_run
-            ok = res.get("status") == "ok"
-            title = "【豆包签到成功 ✅】" if ok else "【豆包签到失败 ⚠️】"
-            lines = [
-                title,
-                "账号: %s" % res.get("account"),
-                "执行结果: %s" % ("成功" if ok else "需要关注"),
-                "动作: %s" % (res.get("action") or "-"),
-                "今日已签到: %s" % res.get("checked_in_today"),
-                "连续签到: %s 天" % (res.get("continuous_days") if res.get("continuous_days") is not None else "-"),
-                "单次奖励: %s 积分" % (res.get("reward_amount") if res.get("reward_amount") is not None else "-"),
-                "说明: %s" % (res.get("msg") or "-"),
-            ]
+            status = res.get("status")
+            label = res.get("label") or ""
+            acct = ("%s / %s" % (label, res.get("account"))) if label else res.get("account")
+            if status == "ok":
+                title, outcome = "【豆包签到成功 ✅】", "成功"
+            elif status == "no_campaign":
+                title, outcome = "【豆包签到 ⚠️ 该账号暂无活动】", "已跳过"
+            else:
+                title, outcome = "【豆包签到失败 ⚠️】", "需要关注"
+
+            if status == "no_campaign":
+                lines = [title, "账号: %s" % acct, "执行结果: 已跳过",
+                         "说明: %s" % (res.get("msg") or "-")]
+            else:
+                lines = [
+                    title,
+                    "账号: %s" % acct,
+                    "执行结果: %s" % outcome,
+                    "动作: %s" % (res.get("action") or "-"),
+                    "今日已签到: %s" % res.get("checked_in_today"),
+                    "连续签到: %s 天" % (res.get("continuous_days") if res.get("continuous_days") is not None else "-"),
+                    "单次奖励: %s 积分" % (res.get("reward_amount") if res.get("reward_amount") is not None else "-"),
+                    "说明: %s" % (res.get("msg") or "-"),
+                ]
             text = "\n".join(lines)
             targets = [
                 ("飞书", (os.environ.get("FEISHU_WEBHOOK") or "").strip(), cloud_run.feishu_body),
@@ -288,7 +328,7 @@ def main():
         except Exception as exc:
             print("推送失败: %s" % exc, file=sys.stderr)
 
-    return 0 if res.get("status") == "ok" else 1
+    return 0 if res.get("status") in ("ok", "no_campaign") else 1
 
 
 if __name__ == "__main__":
