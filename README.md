@@ -313,3 +313,4 @@ GitHub Actions 云端 cron（每天 3 时段，互为备份）
 | 活动中未找到 `daily_signin` | 该账号当前无签到活动（可能不在灰度范围），非脚本问题 |
 | 显示账号与预期不符 | 多账号时确认客户端已切到目标账号再导出；脚本按 sessionid 匹配当前登录账号 |
 | Cookie 库被独占打不开 | 导出脚本已用只读方式绕过；若仍失败，退出客户端后重试 |
+<img width="900" height="900" alt="image" src="https://github.com/user-attachments/assets/de9f8357-274a-46a3-bede-dcf64dc7a479" />
