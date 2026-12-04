@@ -5,11 +5,12 @@ name: 豆包每日签到领积分
 # v3/detail 查状态 + landing/checkin 签到，接口幂等，不会重复领奖。
 #
 # 账号 A: DOUBAO_COOKIES    -> 4149973619063952（有签到活动）
-# 账号 B: DOUBAO_COOKIES_B  -> 4277525798205464（当前无活动资格，脚本优雅跳过）
+# 账号 B: DOUBAO_COOKIES_B  -> 4277525798205464（无活动资格，已临时停用）
 #
 # 服务端按账号发放活动：无资格的账号返回 code=2 / campaign not found，
-# 与登录态失效（login invalid）不同。脚本返回 status=no_campaign 并正常退出，
-# 不判失败；一旦平台向该账号开放活动，无需改代码即自动生效。
+# 与登录态失效（login invalid）不同。此前脚本返回 status=no_campaign 并正常退出，
+# 不判失败；按用户要求现通过 DOUBAO_B_ENABLED Variable 停用该 job，
+# 平台向该账号开放活动后把 Variable 设为 true 即恢复，无需改代码。
 #
 # Cookie 有效期约 29 天，到期后需在本机重新登录豆包客户端，
 # 运行 scripts/doubao_export.py 分别导出两个账号并更新各自 Secret。
@@ -60,6 +61,10 @@ jobs:
         run: python scripts/doubao_checkin.py
 
   signin_b:
+    # 账号 B 当前无签到活动资格（code=2 / campaign not found），按用户要求临时停用。
+    # 恢复方式：Settings → Secrets and variables → Actions → Variables
+    # 新建 DOUBAO_B_ENABLED = true 即可，无需改本 workflow。
+    if: ${{ vars.DOUBAO_B_ENABLED == 'true' }}
     name: 账号B 427***5464
     runs-on: ubuntu-latest
     timeout-minutes: 10
