@@ -4,8 +4,12 @@ name: 豆包每日签到领积分
 # 每个账号用本地客户端导出的 Cookie（Secret），调用客户端自身的
 # v3/detail 查状态 + landing/checkin 签到，接口幂等，不会重复领奖。
 #
-# 账号 A: DOUBAO_COOKIES    -> 4149973619063952（有签到活动）
+# 账号 A: DOUBAO_COOKIES    -> 4149973619063952（有活动，但服务端签到故障，已临时停用）
 # 账号 B: DOUBAO_COOKIES_B  -> 4277525798205464（无活动资格，已临时停用）
+#
+# 两个 job 均由 Variables 控制启停，默认都不运行：
+#   DOUBAO_A_ENABLED = true  → 恢复账号 A（等豆包服务端签到故障修复后设置）
+#   DOUBAO_B_ENABLED = true  → 恢复账号 B（等平台发放签到活动后设置）
 #
 # 服务端按账号发放活动：无资格的账号返回 code=2 / campaign not found，
 # 与登录态失效（login invalid）不同。此前脚本返回 status=no_campaign 并正常退出，
@@ -32,6 +36,11 @@ concurrency:
 
 jobs:
   signin_a:
+    # 账号 A 的签到接口持续返回 710010702 / system error，客户端手动签到同样失败，
+    # 判定为豆包服务端故障，按用户要求临时停用。
+    # 恢复方式：Settings → Secrets and variables → Actions → Variables
+    # 新建 DOUBAO_A_ENABLED = true 即可，无需改本 workflow。
+    if: ${{ vars.DOUBAO_A_ENABLED == 'true' }}
     name: 账号A 414***3952
     runs-on: ubuntu-latest
     timeout-minutes: 10
