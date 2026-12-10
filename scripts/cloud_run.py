@@ -6,7 +6,7 @@
   1. 从环境变量读取该账号的长效令牌，注入到隔离 HOME；
   2. 调用 3.1.8 签到脚本执行签到 + Buddy 旅行（跳过脚本内置推送）；
   3. 准确标识本次执行的是哪个账号，附结果、积分与令牌剩余天数；
-  4. 把同一份汇总并行推送到所有已配置的群机器人（飞书 / 企业微信）；
+  4. 把同一份汇总并行推送到所有已配置渠道（飞书 / 企业微信），企微智能机器人支持多个单聊接收人；
   5. 输出脱敏结果并写入 GitHub Step Summary。
 
 账号标识策略（准确区分，且默认零配置）：
@@ -130,26 +130,49 @@ def notify_all(text, targets):
     return results
 
 
+def wecom_chat_ids():
+    """读取企微智能机器人单聊接收人列表，保持向后兼容。
+
+    优先使用 WECOM_CHAT_IDS（逗号分隔，支持中文逗号）；
+    未配置时回退到 WECOM_CHAT_ID + WECOM_CHAT_ID_2。
+    去重且不把 userid 写入日志。
+    """
+    ids = []
+    raw = (os.environ.get("WECOM_CHAT_IDS") or "").strip()
+    if raw:
+        for part in raw.replace("，", ",").split(","):
+            value = part.strip()
+            if value and value not in ids:
+                ids.append(value)
+    if not ids:
+        for key in ("WECOM_CHAT_ID", "WECOM_CHAT_ID_2"):
+            value = (os.environ.get(key) or "").strip()
+            if value and value not in ids:
+                ids.append(value)
+    return ids
+
+
 def wecom_bot_push(text):
     """企业微信「智能机器人 API 模式」WebSocket 长连接主动推送。
 
     需要环境变量：
       WB_BOT_ID / WB_BOT_SECRET  机器人凭证（管理后台 API 模式生成）
-      WECOM_CHAT_ID              单聊会话 ID（即接收人的 userid）
-    未配置时返回未配置；单次失败自动重试一次（规避两个 job 并发抢连接）。
+      WECOM_CHAT_IDS             接收人 userid 列表（逗号分隔）
+      WECOM_CHAT_ID / _2         兼容旧的单用户/双用户配置
+    未配置时返回未配置；每个接收人失败后自动重试一次（规避并发抢连接）。
     """
     bot_id = (os.environ.get("WB_BOT_ID") or "").strip()
     secret = (os.environ.get("WB_BOT_SECRET") or "").strip()
-    chat_id = (os.environ.get("WECOM_CHAT_ID") or "").strip()
+    chat_ids = wecom_chat_ids()
     name = "企业微信机器人"
-    if not (bot_id and secret and chat_id):
+    if not (bot_id and secret and chat_ids):
         return "%s:未配置" % name
     try:
         import websocket  # websocket-client
     except ImportError:
         return "%s:失败(缺少 websocket-client)" % name
 
-    def once():
+    def once(chat_id):
         ws = websocket.create_connection(
             "wss://openws.work.weixin.qq.com", timeout=15)
         try:
@@ -180,14 +203,26 @@ def wecom_bot_push(text):
             except Exception:
                 pass
 
-    for attempt in (1, 2):
-        try:
-            once()
-            return "%s:已推送" % name
-        except Exception as exc:
-            if attempt == 2:
-                return "%s:失败(%s)" % (name, str(exc)[:40])
-            time.sleep(3)
+    statuses = []
+    for idx, chat_id in enumerate(chat_ids, 1):
+        label = "用户%d" % idx
+        sent = False
+        last_error = ""
+        for attempt in (1, 2):
+            try:
+                once(chat_id)
+                statuses.append("%s:已推送" % label)
+                sent = True
+                break
+            except Exception as exc:
+                last_error = str(exc)[:40]
+                if attempt == 1:
+                    time.sleep(3)
+        if not sent:
+            statuses.append("%s:失败(%s)" % (label, last_error))
+    if all(item.endswith(":已推送") for item in statuses):
+        return "%s(%d人):已推送" % (name, len(chat_ids))
+    return "%s(%d人):%s" % (name, len(chat_ids), ";".join(statuses))
 
 
 def _ws_wait_ack(ws, req_id, timeout=12):
@@ -305,7 +340,7 @@ def main():
             if left <= 7:
                 lines.append("⚠️ 令牌即将到期，请重新导出并更新 GitHub Secret")
         if display == "未标识账号":
-            lines.append("提示: 无法识别账号，请在仓库 Variables 配置 ACCOUNT_LABEL_A / ACCOUNT_LABEL_B")
+            lines.append("提示: 无法识别账号，请在仓库 Variables 配置 ACCOUNT_LABEL_A / ACCOUNT_LABEL_B / ACCOUNT_LABEL_C")
 
         text = "\n".join(lines)
         print(text)
