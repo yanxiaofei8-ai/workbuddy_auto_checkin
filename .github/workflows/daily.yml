@@ -1,4 +1,4 @@
-name: 双账号 Buddy 每日签到
+name: 三账号 Buddy 每日签到
 
 # 云端 runner 执行，不依赖任何本机电源、开机状态或桌面客户端。
 # 脚本是幂等的：今日已签到会安全跳过，旅行名额用尽不会重派，
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wb-dual-daily
+  group: wb-triple-daily
   cancel-in-progress: false
 
 jobs:
@@ -51,6 +51,8 @@ jobs:
           WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
           WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
           WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+          WECOM_CHAT_ID_2: ${{ vars.WECOM_CHAT_ID_2 }}
+          WECOM_CHAT_IDS: ${{ vars.WECOM_CHAT_IDS }}
         run: |
           set -uo pipefail
           # 每个账号使用独立 HOME，避免令牌文件互相覆盖
@@ -84,8 +86,44 @@ jobs:
           WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
           WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
           WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+          WECOM_CHAT_ID_2: ${{ vars.WECOM_CHAT_ID_2 }}
+          WECOM_CHAT_IDS: ${{ vars.WECOM_CHAT_IDS }}
         run: |
           set -uo pipefail
           export HOME="$RUNNER_TEMP/acc_b"
+          mkdir -p "$HOME"
+          python scripts/cloud_run.py
+
+  account_c:
+    name: 账号 C
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install --quiet websocket-client
+
+      - name: 执行签到与 Buddy 旅行
+        env:
+          ACCOUNT_LABEL: ${{ vars.ACCOUNT_LABEL_C }}
+          WB_RT: ${{ secrets.WB_RT_C }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          # 企业微信智能机器人（API 模式 · WebSocket 长连接 · 主动推送）
+          WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
+          WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
+          WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+          WECOM_CHAT_ID_2: ${{ vars.WECOM_CHAT_ID_2 }}
+          WECOM_CHAT_IDS: ${{ vars.WECOM_CHAT_IDS }}
+        run: |
+          set -uo pipefail
+          export HOME="$RUNNER_TEMP/acc_c"
           mkdir -p "$HOME"
           python scripts/cloud_run.py
