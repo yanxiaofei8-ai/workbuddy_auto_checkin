@@ -1,0 +1,92 @@
+name: 临时捕获企微机器人消息 userid
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: '监听秒数'
+        required: false
+        default: '90'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install --quiet websocket-client
+
+      - name: 监听新消息并输出 userid
+        env:
+          WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
+          WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
+          CAPTURE_SECONDS: ${{ inputs.seconds }}
+        run: |
+          python - <<'PY'
+          import os, json, time, uuid
+          import websocket
+
+          bot_id = os.environ.get("WB_BOT_ID", "").strip()
+          secret = os.environ.get("WB_BOT_SECRET", "").strip()
+          seconds = int(os.environ.get("CAPTURE_SECONDS") or "90")
+          if not bot_id or not secret:
+              raise SystemExit("missing bot credentials")
+
+          ws = websocket.create_connection("wss://openws.work.weixin.qq.com", timeout=20)
+          rid = uuid.uuid4().hex
+          ws.send(json.dumps({
+              "cmd": "aibot_subscribe",
+              "headers": {"req_id": rid},
+              "body": {"bot_id": bot_id, "secret": secret},
+          }))
+          ack = {}
+          while True:
+              raw = ws.recv()
+              data = json.loads(raw)
+              if (data.get("headers") or {}).get("req_id") == rid:
+                  ack = data
+                  break
+          print("SUBSCRIBE_ERRCODE=%s" % ack.get("errcode"), flush=True)
+          if ack.get("errcode") != 0:
+              raise SystemExit("subscribe failed")
+
+          print("CAPTURE_READY seconds=%d" % seconds, flush=True)
+          deadline = time.time() + seconds
+          found = False
+          while time.time() < deadline:
+              try:
+                  raw = ws.recv()
+              except websocket.WebSocketTimeoutException:
+                  continue
+              if not raw:
+                  continue
+              try:
+                  data = json.loads(raw)
+              except Exception:
+                  continue
+              cmd = data.get("cmd")
+              if cmd not in ("aibot_msg_callback", "aibot_event_callback"):
+                  continue
+              body = data.get("body") if isinstance(data.get("body"), dict) else {}
+              frm = body.get("from") if isinstance(body.get("from"), dict) else {}
+              userid = str(frm.get("userid") or "")
+              if not userid:
+                  continue
+              print("CAPTURED_CMD=%s" % cmd, flush=True)
+              print("CAPTURED_CHATTYPE=%s" % str(body.get("chattype") or ""), flush=True)
+              print("CAPTURED_USERID=%s" % userid, flush=True)
+              print("CAPTURED_CHATID=%s" % str(body.get("chatid") or ""), flush=True)
+              found = True
+          ws.close()
+          if not found:
+              raise SystemExit("no message captured")
+          PY
