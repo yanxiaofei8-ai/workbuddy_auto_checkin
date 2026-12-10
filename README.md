@@ -354,3 +354,26 @@ DOUBAO_ACCOUNT_LABEL=账号B DOUBAO_COOKIE_FILE=scripts/_account_b.json python s
 
 > `--output` 与 `DOUBAO_COOKIE_FILE` 仅用于本地调试；云端一律通过 Secret 注入。
 > 所有 `_*.json` 缓存均已被 `.gitignore` 排除，不会提交。
+
+
+## 三账号 Buddy 每日签到（2026-12-10 更新）
+
+当前 `daily.yml` 已扩展为三个独立 job：
+
+| job | Secret | 账号 |
+|---|---|---|
+| `account_a` | `WB_RT_A` | 账号 A（188****7512） |
+| `account_b` | `WB_RT_B` | 账号 B（170****3666） |
+| `account_c` | `WB_RT_C` | 账号 C（158****5202） |
+
+三个 job 使用各自独立的 `HOME`，一个账号失败不影响其他账号。脚本幂等，今日已签到会安全跳过，不会重复领取积分。
+
+企业微信智能机器人通知已支持多个单聊接收人。推荐配置仓库 Variable：
+
+```text
+WECOM_CHAT_IDS = YanXiaoFei,XueJi
+```
+
+脚本会向列表中的两个 userid 分别发送同一份签到汇总；日志以「企业微信机器人(2人):已推送」显示结果，不回显 userid。旧配置 `WECOM_CHAT_ID` 与 `WECOM_CHAT_ID_2` 仍兼容，但未设置 `WECOM_CHAT_IDS` 时才生效。
+
+若需要定位新的企微接收人 userid：长连接只推送实时消息回调，不提供历史消息回查；让目标用户给机器人发送一条任意消息，从 `aibot_msg_callback` 的 `body.from.userid` 读取即可。
