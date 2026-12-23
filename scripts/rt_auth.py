@@ -48,12 +48,18 @@ HOME = os.path.expanduser("~")
 WORKBUDDY_DIR = os.path.join(HOME, ".workbuddy")
 RT_FILE = os.path.join(WORKBUDDY_DIR, "checkin-rt.json")
 
+# 区域选择：默认国内版（cn）；WB_REGION=intl 时切到国际版 workbuddy.ai
+# 国际版与国内版接口同构，仅域名与 X-Domain 不同；环境变量隔离，互不影响。
+REGION = (os.environ.get("WB_REGION") or "cn").strip().lower()
+IS_INTL = REGION == "intl"
+
 # 长效令牌刷新端点（插件网关；与客户端刷新所用的同一官方接口）
-PLUGIN_API = "https://copilot.tencent.com"
+PLUGIN_API = "https://www.workbuddy.ai" if IS_INTL else "https://copilot.tencent.com"
+REFRESH_DOMAIN = "www.workbuddy.ai" if IS_INTL else "copilot.tencent.com"
 REFRESH_PATH = "/v2/plugin/auth/token/refresh"
 
-# 官方签到接口基址
-BILLING_BASE = "https://www.codebuddy.cn/v2"
+# 官方签到接口基址（国际版签到/状态接口不带 /v2 前缀，与余额接口一致）
+BILLING_BASE = "https://www.workbuddy.ai" if IS_INTL else "https://www.codebuddy.cn/v2"
 
 HTTP_TIMEOUT = 15
 
@@ -178,7 +184,7 @@ def refresh_token(rt):
     req.add_header("Content-Type", "application/json")
     req.add_header("X-Refresh-Token", rt)
     req.add_header("X-Auth-Refresh-Source", "plugin")
-    req.add_header("X-Domain", "copilot.tencent.com")
+    req.add_header("X-Domain", REFRESH_DOMAIN)
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
