@@ -74,8 +74,13 @@ def account_identity(rt):
     """
     data = token_payload(rt)
     try:
+        # 国内版令牌用 preferred_username（手机号）；国际版令牌无此字段，回退到 sub（UUID）
         ident = str((data or {}).get("preferred_username") or "").strip()
         if not ident:
+            sub = str((data or {}).get("sub") or "").strip()
+            iss = str((data or {}).get("iss") or "").strip()
+            if sub and "workbuddy.ai" in iss:
+                return "国际版 " + sub[:8]
             return None
         if len(ident) <= 7:
             return ident[0] + "***"
