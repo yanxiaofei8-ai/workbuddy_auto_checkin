@@ -41,10 +41,14 @@ except Exception:  # noqa: BLE001 - 模块缺失时回落到静默，不影响�
     push_message = None  # type: ignore
 
 # ---- 配置 ----
+# 区域选择：默认国内版（cn）；WB_REGION=intl 时切到国际版 workbuddy.ai
+REGION = (os.environ.get("WB_REGION") or "cn").strip().lower()
+IS_INTL = REGION == "intl"
+
 STATUS_PATH = "/billing/meter/checkin-activity-status"
 CHECKIN_PATH = "/billing/meter/daily-checkin"
 # 账户可用积分余额接口（套餐额度）；与签到活动累计积分是两个不同口径
-RESOURCE_BASE = "https://www.workbuddy.cn"
+RESOURCE_BASE = "https://www.workbuddy.ai" if IS_INTL else "https://www.workbuddy.cn"
 RESOURCE_SUMMARY_PATH = "/billing/meter/get-user-resource-summary"
 HTTP_TIMEOUT = 10
 MAX_RETRY = 1
@@ -56,7 +60,7 @@ _PUSH_CONFIRM_PAID = False
 
 # ---- 派猫猫旅行配置 ----
 # 关键：旅行接口与签到接口不是同一个域名，且路径不带 /v2 前缀，写错一律 404。
-TRAVEL_BASE = "https://www.workbuddy.cn"
+TRAVEL_BASE = "https://www.workbuddy.ai" if IS_INTL else "https://www.workbuddy.cn"
 TRAVEL_STATUS_PATH = "/activity/growth/buddy/travel/status"   # GET  旅行状态
 TRAVEL_CONFIG_PATH = "/activity/growth/buddy/travel/config"   # GET  可选地点
 TRAVEL_CLAIM_PATH = "/activity/growth/buddy/travel/claim"     # POST 领取旅行积分
