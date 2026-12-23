@@ -1,4 +1,4 @@
-name: 三账号 Buddy 每日签到
+name: 多账号 Buddy 每日签到
 
 # 云端 runner 执行，不依赖任何本机电源、开机状态或桌面客户端。
 # 脚本是幂等的：今日已签到会安全跳过，旅行名额用尽不会重派，
@@ -125,5 +125,67 @@ jobs:
         run: |
           set -uo pipefail
           export HOME="$RUNNER_TEMP/acc_c"
+          mkdir -p "$HOME"
+          python scripts/cloud_run.py
+
+  account_intl_a:
+    name: 国际版账号 A
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装依赖
+        run: pip install --quiet websocket-client
+      - name: 执行签到与 Buddy 旅行
+        env:
+          WB_REGION: intl
+          ACCOUNT_LABEL: ${{ vars.ACCOUNT_LABEL_INTL_A }}
+          WB_RT: ${{ secrets.WB_RT_INTL_A }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
+          WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
+          WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+          WECOM_CHAT_ID_2: ${{ vars.WECOM_CHAT_ID_2 }}
+          WECOM_CHAT_IDS: ${{ vars.WECOM_CHAT_IDS }}
+        run: |
+          set -uo pipefail
+          export HOME="$RUNNER_TEMP/acc_intl_a"
+          mkdir -p "$HOME"
+          python scripts/cloud_run.py
+  account_intl_b:
+    if: ${{ vars.WB_INTL_B_ENABLED == 'true' }}
+    name: 国际版账号 B
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装依赖
+        run: pip install --quiet websocket-client
+      - name: 执行签到与 Buddy 旅行
+        env:
+          WB_REGION: intl
+          ACCOUNT_LABEL: ${{ vars.ACCOUNT_LABEL_INTL_B }}
+          WB_RT: ${{ secrets.WB_RT_INTL_B }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          WB_BOT_ID: ${{ secrets.WB_BOT_ID }}
+          WB_BOT_SECRET: ${{ secrets.WB_BOT_SECRET }}
+          WECOM_CHAT_ID: ${{ vars.WECOM_CHAT_ID }}
+          WECOM_CHAT_ID_2: ${{ vars.WECOM_CHAT_ID_2 }}
+          WECOM_CHAT_IDS: ${{ vars.WECOM_CHAT_IDS }}
+        run: |
+          set -uo pipefail
+          export HOME="$RUNNER_TEMP/acc_intl_b"
           mkdir -p "$HOME"
           python scripts/cloud_run.py
